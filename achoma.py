@@ -554,3 +554,78 @@ if 'google.colab' in sys.modules:
     from google.colab import files
     files.download('velocity_sbas.vtk')
     files.download('velocity_ps.vtk')
+
+
+
+# ============================================================
+# EXPORTACIÓN DE RESULTADOS A GeoTIFF – WGS84 (EPSG:4326)
+# ============================================================
+import rioxarray  # activa el accessor .rio en xarray
+import os
+
+OUTDIR = 'geotiff_export'
+os.makedirs(OUTDIR, exist_ok=True)
+CRS = 'EPSG:4326'
+
+def export_geotiff(da, path, crs=CRS):
+    """Asigna CRS y exporta DataArray como GeoTIFF LZW comprimido."""
+    da.rio.write_crs(crs, inplace=True).rio.to_raster(path, driver='GTiff', compress='LZW')
+    print(f'  Exportado: {path}')
+
+# ----------------------------------------------------------
+# 1. Velocidad LOS – SBAS y PS
+#    velocity_sbas_ll y velocity_ps_ll ya están geocodadas
+#    y recortadas al AOI en celdas anteriores.
+# ----------------------------------------------------------
+print('── Velocidad LOS (mm/año) ──────────────────────────')
+export_geotiff(velocity_sbas_ll, f'{OUTDIR}/velocity_sbas_mm_yr.tif')
+export_geotiff(velocity_ps_ll,   f'{OUTDIR}/velocity_ps_mm_yr.tif')
+
+# ----------------------------------------------------------
+# 2. Correlación media del stack SBAS
+# ----------------------------------------------------------
+print('\n── Correlación media del stack SBAS ────────────────')
+corr_sbas_ll = sbas.as_geo(sbas.ra2ll(corr_sbas_stack)).rio.clip(AOI.geometry.envelope)
+export_geotiff(corr_sbas_ll, f'{OUTDIR}/correlation_sbas_stack.tif')
+
+# ----------------------------------------------------------
+# 3. RMSE del análisis PS
+# ----------------------------------------------------------
+print('\n── RMSE análisis PS (mm) ───────────────────────────')
+rmse_ps_ll = sbas.as_geo(sbas.ra2ll(rmse_ps)).rio.clip(AOI.geometry.envelope)
+export_geotiff(rmse_ps_ll, f'{OUTDIR}/rmse_ps_mm.tif')
+
+# ----------------------------------------------------------
+# 4. Desplazamiento acumulado SBAS – GeoTIFF multibanda
+#    Cada banda corresponde a una fecha del stack.
+# ----------------------------------------------------------
+print('\n── Desplazamiento acumulado SBAS (multibanda) ──────')
+disp_sbas_ll = sbas.as_geo(sbas.ra2ll(disp_sbas)).rio.clip(AOI.geometry.envelope)
+disp_sbas_ll.rio.write_crs(CRS, inplace=True).rio.to_raster(
+    f'{OUTDIR}/displacement_sbas_mm.tif', driver='GTiff', compress='LZW'
+)
+print(f'  Exportado: {OUTDIR}/displacement_sbas_mm.tif'
+      f'  ({len(disp_sbas_ll.date)} bandas, una por fecha)')
+
+# ----------------------------------------------------------
+# 5. Desplazamiento acumulado PS – GeoTIFF multibanda
+# ----------------------------------------------------------
+print('\n── Desplazamiento acumulado PS (multibanda) ────────')
+disp_ps_ll = sbas.as_geo(sbas.ra2ll(disp_ps)).rio.clip(AOI.geometry.envelope)
+disp_ps_ll.rio.write_crs(CRS, inplace=True).rio.to_raster(
+    f'{OUTDIR}/displacement_ps_mm.tif', driver='GTiff', compress='LZW'
+)
+print(f'  Exportado: {OUTDIR}/displacement_ps_mm.tif'
+      f'  ({len(disp_ps_ll.date)} bandas, una por fecha)')
+
+print(f'\nTodos los archivos guardados en: {OUTDIR}/')
+
+# ----------------------------------------------------------
+# 6. Descarga automática en Google Colab
+# ----------------------------------------------------------
+if 'google.colab' in sys.modules:
+    from google.colab import files
+    print('\nDescargando archivos GeoTIFF desde Colab...')
+    for fname in sorted(os.listdir(OUTDIR)):
+        if fname.endswith('.tif'):
+            files.download(f'{OUTDIR}/{fname}')
